@@ -1,0 +1,1229 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>专业简历生成器 - 最终修复版</title>
+    <!-- 引入核心库 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/docx/7.1.0/docx.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <style>
+        /* ========== CSS变量与主题系统 ========== */
+        :root {
+            --primary: #2563eb;
+            --primary-light: #dbeafe;
+            --secondary: #64748b;
+            --bg: #f8fafc;
+            --border: #e2e8f0;
+            --text: #0f172a;
+            --paper-shadow: 0 4px 20px rgba(0,0,0,0.1);
+            --radius: 8px;
+        }
+
+        /* 主题1：校招简约风 */
+        [data-theme="campus"] {
+            --primary: #2563eb !important;
+            --primary-light: #dbeafe !important;
+        }
+
+        /* 主题2：互联网商务风 */
+        [data-theme="tech"] {
+            --primary: #0f172a !important;
+            --primary-light: #e2e8f0 !important;
+        }
+
+        /* 主题3：国企稳重型 */
+        [data-theme="gov"] {
+            --primary: #991b1b !important;
+            --primary-light: #fee2e2 !important;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Helvetica Neue', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg);
+            height: 100vh;
+            display: flex;
+            overflow: hidden;
+        }
+
+        /* ========== 核心布局：预览左，编辑右 ========== */
+        .preview-wrapper {
+            flex: 1;
+            overflow-y: auto;
+            padding: 30px 20px;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+        }
+
+        #resume-paper {
+            width: 210mm;
+            min-height: 297mm;
+            background: #ffffff;
+            /* 关键修改：把原来的20mm 18mm改小，减少上方/左右空白 */
+            padding: 8mm 15mm; 
+            box-shadow: var(--paper-shadow);
+            position: relative;
+            transition: all 0.3s;
+        }
+
+        /* 右侧编辑区 */
+        .editor-wrapper {
+            flex: 0 0 540px;
+            background: #ffffff;
+            border-left: 1px solid var(--border);
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ========== 移动端响应式适配 ========== */
+        @media (max-width: 900px) {
+            body {
+                flex-direction: column;
+                overflow-y: auto;
+                height: auto;
+            }
+            .editor-wrapper {
+                flex: none;
+                width: 100%;
+                border-left: none;
+                border-bottom: 1px solid var(--border);
+                max-height: 60vh;
+                order: 1;
+            }
+            .preview-wrapper {
+                order: 2;
+                padding: 15px;
+            }
+        }
+
+        /* ========== 顶部工具栏 ========== */
+        .top-toolbar {
+            padding: 16px 24px;
+            background: var(--primary);
+            color: white;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .top-toolbar h1 {
+            font-size: 18px;
+            font-weight: 700;
+        }
+
+        .toolbar-controls {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .toolbar-select {
+            padding: 6px 10px;
+            border-radius: 6px;
+            border: none;
+            font-size: 13px;
+            cursor: pointer;
+        }
+
+        .color-picker-wrapper {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(255,255,255,0.2);
+            padding: 4px 10px;
+            border-radius: 6px;
+        }
+
+        .color-picker-wrapper label {
+            font-size: 13px;
+            color: white;
+            margin: 0;
+            font-weight: 500;
+        }
+
+        #custom-color {
+            width: 30px;
+            height: 24px;
+            border: none;
+            padding: 0;
+            cursor: pointer;
+            background: transparent;
+        }
+
+        /* ========== 编辑器内容区 ========== */
+        .editor-content {
+            padding: 20px 24px;
+            flex: 1;
+        }
+
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 6px;
+            font-weight: 600;
+            color: var(--text);
+            font-size: 14px;
+        }
+
+        input, textarea, select {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            font-size: 14px;
+            transition: all 0.2s;
+            background: #fff;
+        }
+
+        input:focus, textarea:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px var(--primary-light);
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 80px;
+            line-height: 1.5;
+        }
+
+        /* 头像上传样式 */
+        .avatar-upload {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 16px;
+        }
+
+        .avatar-preview {
+            width: 60px;
+            height: 60px;
+            border-radius: 6px;
+            object-fit: cover;
+            border: 1px solid var(--border);
+            background: var(--bg);
+        }
+
+        .avatar-actions {
+            flex: 1;
+        }
+
+        .btn-upload {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px dashed var(--primary);
+            background: var(--primary-light);
+            color: var(--primary);
+            border-radius: var(--radius);
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 13px;
+            text-align: center;
+            display: block;
+        }
+
+        #avatar-input {
+            display: none;
+        }
+
+        /* ========== 模块管理 ========== */
+        .module-card {
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            margin-bottom: 16px;
+            overflow: hidden;
+        }
+
+        .module-header {
+            padding: 12px 16px;
+            background: var(--bg);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .module-header-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .module-toggle {
+            width: 18px;
+            height: 18px;
+            accent-color: var(--primary);
+            cursor: pointer;
+        }
+
+        .module-name-edit {
+            border: none;
+            background: transparent;
+            font-weight: 700;
+            font-size: 14px;
+            color: var(--text);
+            padding: 4px 6px;
+            border-radius: 4px;
+            width: 150px;
+        }
+
+        .module-name-edit:focus {
+            background: white;
+            box-shadow: none;
+        }
+
+        .module-body {
+            padding: 16px;
+            display: none;
+        }
+
+        .module-card.expanded .module-body {
+            display: block;
+        }
+
+        /* ========== 动态经历项 ========== */
+        .exp-item-wrapper {
+            border: 1px dashed var(--border);
+            border-radius: var(--radius);
+            padding: 14px;
+            margin-bottom: 12px;
+            position: relative;
+            background: var(--bg);
+        }
+
+        .btn-delete-item {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            background: #fee2e2;
+            color: #991b1b;
+            border: none;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .btn-add-item {
+            width: 100%;
+            padding: 10px;
+            border: 1px dashed var(--primary);
+            background: var(--primary-light);
+            color: var(--primary);
+            border-radius: var(--radius);
+            cursor: pointer;
+            font-weight: 600;
+            margin-top: 8px;
+        }
+
+        /* ========== 底部操作栏 ========== */
+        .bottom-actions {
+            padding: 16px 24px;
+            background: var(--bg);
+            border-top: 1px solid var(--border);
+            position: sticky;
+            bottom: 0;
+            z-index: 100;
+        }
+
+        .stats-bar {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 12px;
+            font-size: 13px;
+            color: var(--secondary);
+        }
+
+        .stats-bar .warning {
+            color: #991b1b;
+            font-weight: 600;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: var(--radius);
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            filter: brightness(0.95);
+        }
+
+        .btn-secondary {
+            background: white;
+            color: var(--text);
+            border: 1px solid var(--border);
+        }
+
+        .btn-danger {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+        }
+
+        /* ========== 简历排版样式（核心修复） ========== */
+        .resume-module {
+            margin-bottom: 16px;
+            display: none;
+        }
+
+        .resume-module.active {
+            display: block;
+        }
+
+        .module-title {
+            font-size: 15pt;
+            font-weight: 700;
+            color: var(--primary);
+            padding-bottom: 4px;
+            margin-bottom: 10px;
+            border-bottom: 1.5px solid var(--primary);
+        }
+
+        /* 简历大标题（缩小+减少下边距） */
+        .resume-main-title {
+            text-align: center;
+            font-size: 16pt; /* 原20pt，缩小标题 */
+            font-weight: 700;
+            color: var(--text);
+            margin-bottom: 8px; /* 原16px，减少标题和表头的间距 */
+            letter-spacing: 2px; /* 原4px，缩小字间距 */
+        }
+
+        /* 自定义表头排版（文字左右分栏+右侧照片位） */
+        .base-info-custom {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            padding-bottom: 8px; /* 原12px，减少底边框间距 */
+            margin-bottom: 8px; /* 原16px，减少表头和下方模块的间距 */
+            border-bottom: 2px solid var(--text);
+            gap: 15px; /* 原20px，缩小文字和照片的间距 */
+            /* 自定义位置：比如整体上移5px，左移10px */
+            margin-top: -5px; 
+            margin-left: 10px;
+        }
+        /* 文字内容容器：缩小左右文字栏的间距 */
+        .base-info-text-wrapper {
+            flex: 1;
+            display: flex;
+            justify-content: space-between;
+            gap: 10px; /* 原20px，缩小间距 */
+        }
+        .base-info-left, .base-info-right-text {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 6px; /* 原10px，缩小字段之间的行间距 */
+        }
+        /* 照片位容器（缩小尺寸） */
+        .base-info-avatar-wrapper {
+            flex-shrink: 0;
+            /* 自定义尺寸：建议25mm×35mm（原40mm×50mm），可自己改数值 */
+            width: 25mm;  
+            height: 35mm;
+            border: 1px dashed var(--border);
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        .base-info-avatar-wrapper img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .base-info-item {
+            font-size: 11pt;
+            color: var(--text);
+            line-height: 1.6;
+        }
+        .base-info-item label {
+            font-weight: 700;
+            display: inline;
+            margin-right: 4px;
+            color: var(--text);
+        }
+        .base-info-item span {
+            font-weight: 400;
+        }
+
+        /* 列举式技能模块 */
+        .skill-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding-left: 10px;
+        }
+        .skill-list-item {
+            font-size: 10pt;
+            color: var(--text);
+            position: relative;
+            padding-left: 16px;
+            line-height: 1.5;
+        }
+        .skill-list-item::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 6px;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--primary);
+        }
+
+        /* 通用经历项 */
+        .exp-entry {
+            margin-bottom: 12px;
+        }
+
+        .exp-entry-header {
+            display: flex;
+            justify-content: space-between;
+            font-weight: 700;
+            font-size: 11pt;
+            color: var(--text);
+            margin-bottom: 3px;
+        }
+
+        .exp-entry-sub {
+            font-size: 10pt;
+            color: var(--secondary);
+            margin-bottom: 4px;
+            font-style: italic;
+        }
+
+        .exp-entry-desc {
+            font-size: 10pt;
+            line-height: 1.5;
+            color: var(--text);
+        }
+
+        /* 打印/PDF导出优化 */
+        @media print {
+            body { background: #fff; }
+            .editor-wrapper, .top-toolbar, .bottom-actions { display: none !important; }
+            .preview-wrapper { padding: 0; background: #fff; }
+            #resume-paper { box-shadow: none; width: 100%; min-height: 100%; padding: 0; }
+        }
+    </style>
+</head>
+<body data-theme="campus">
+    <!-- 左侧：简历预览区 -->
+    <div class="preview-wrapper">
+        <div id="resume-paper">
+            <!-- 简历大标题（可自定义） -->
+            <div class="resume-main-title" id="resume-main-title">个人简历</div>
+            
+            <!-- 基础信息区（文字左右分栏+右侧照片位） -->
+            <div class="base-info-custom" id="base-info-container">
+                <!-- 文字内容容器：左右分栏 -->
+                <div class="base-info-text-wrapper">
+                    <div class="base-info-left" id="base-info-left"></div>
+                    <div class="base-info-right-text" id="base-info-right-text"></div>
+                </div>
+                <!-- 照片位容器 -->
+                <div class="base-info-avatar-wrapper" id="base-info-avatar-wrapper">
+                    <img id="p-avatar" alt="个人照片" style="display: none;">
+                </div>
+            </div>
+            
+            <!-- 动态模块容器 -->
+            <div id="preview-modules-container"></div>
+        </div>
+    </div>
+
+    <!-- 右侧：编辑交互区 -->
+    <div class="editor-wrapper">
+        <!-- 顶部工具栏 -->
+        <div class="top-toolbar">
+            <h1>📄 专业简历生成器</h1>
+            <div class="toolbar-controls">
+                <select id="theme-select" class="toolbar-select">
+                    <option value="campus">🎓 校招简约风</option>
+                    <option value="tech">💻 互联网商务风</option>
+                    <option value="gov">🏛️ 国企稳重型</option>
+                </select>
+                <div class="color-picker-wrapper">
+                    <label>主题色</label>
+                    <input type="color" id="custom-color" value="#2563eb">
+                </div>
+            </div>
+        </div>
+
+        <div class="editor-content">
+            <!-- 基础信息模块（固定） -->
+            <div class="module-card expanded">
+                <div class="module-header">
+                    <div class="module-header-left">
+                        <span style="font-weight:700;">👤 基础信息</span>
+                    </div>
+                </div>
+                <div class="module-body">
+                    <!-- 简历大标题自定义 -->
+                    <div class="form-group">
+                        <label>简历大标题</label>
+                        <input type="text" id="resume-title-input" placeholder="个人简历">
+                    </div>
+                    
+                    <!-- 头像上传区域 -->
+                    <div class="avatar-upload">
+                        <img id="edit-avatar-preview" class="avatar-preview" alt="预览">
+                        <div class="avatar-actions">
+                            <label for="avatar-input" class="btn-upload">📷 上传个人证件照</label>
+                            <input type="file" id="avatar-input" accept="image/*">
+                            <button class="btn-delete-item" style="width:100%; margin-top:8px;" onclick="clearAvatar()">删除照片</button>
+                        </div>
+                    </div>
+                    
+                    <!-- 自定义表头字段 -->
+                    <div class="form-group">
+                        <label>自定义表头字段（直接修改JSON）</label>
+                        <textarea id="custom-fields-input" style="min-height: 150px; font-family: monospace; font-size: 12px;"></textarea>
+                    </div>
+                    
+                    <!-- 自定义字段值输入 -->
+                    <div class="form-group">
+                        <label>自定义字段值</label>
+                        <div id="custom-fields-values"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 动态模块容器 -->
+            <div id="modules-container"></div>
+
+            <!-- 添加模块按钮（支持选择类型） -->
+            <div class="form-group">
+                <label>添加新模块类型</label>
+                <select id="new-module-type">
+                    <option value="experience">经历类（教育/工作/项目）</option>
+                    <option value="skill-list">列举类（技能/证书）</option>
+                    <option value="text">文本类（自我评价）</option>
+                </select>
+            </div>
+            <button class="btn-add-item" onclick="addNewModule()">+ 添加新模块</button>
+        </div>
+
+        <!-- 底部操作栏 -->
+        <div class="bottom-actions">
+            <div class="stats-bar" id="stats-bar">
+                <span>字数统计: <span id="word-count">0</span> 字</span>
+                <span id="page-hint">建议控制在 1 页 A4 纸</span>
+            </div>
+            <div class="btn-group">
+                <button class="btn btn-secondary" onclick="exportToDocx()">📄 导出 Word</button>
+                <button class="btn btn-primary" onclick="exportToPDF()">⬇️ 导出 PDF</button>
+            </div>
+            <button class="btn btn-danger" onclick="resetResume()">🔄 重置为默认简历</button>
+        </div>
+    </div>
+
+    <script>
+        // ========== 数据结构与默认配置 ==========
+        const DEFAULT_MODULES = [
+            { id: 'edu', name: '教育背景', type: 'timeline', enabled: true, expanded: true, items: [{}] },
+            { id: 'exp', name: '实习/工作经历', type: 'experience', enabled: false, expanded: false, items: [{}] },
+            { id: 'project', name: '项目经验', type: 'experience', enabled: true, expanded: true, items: [{}] },
+            { id: 'skill', name: '专业技能', type: 'skill-list', enabled: true, expanded: true, skills: 'Python, SQL, 数据分析, Git, JavaScript' },
+            { id: 'self', name: '自我评价', type: 'text', enabled: false, expanded: false, items: [] }
+        ];
+
+        const DEFAULT_STATE = {
+            base: { 
+                resumeTitle: '个人简历',
+                avatar: '',
+                // 自定义表头字段默认配置
+                customFields: {
+                    left: [
+                        { key: 'name', label: '姓名', value: '' },
+                        { key: 'email', label: '邮箱', value: '' },
+                        { key: 'age', label: '年龄', value: '' }
+                    ],
+                    right: [
+                        { key: 'phone', label: '电话', value: '' },
+                        { key: 'gender', label: '性别', value: '' },
+                        { key: 'politics', label: '政治面貌', value: '' }
+                    ]
+                },
+                // 自定义字段值存储
+                customFieldValues: {}
+            },
+            modules: JSON.parse(JSON.stringify(DEFAULT_MODULES)),
+            customColor: null
+        };
+
+        let appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+
+        // ========== 初始化与本地存储 ==========
+        document.addEventListener('DOMContentLoaded', () => {
+            loadFromLocalStorage();
+            renderAll();
+            bindGlobalEvents();
+            startAutoSave();
+        });
+
+        function loadFromLocalStorage() {
+            const saved = localStorage.getItem('resume-data-final');
+            if (saved) {
+                try {
+                    const parsed = JSON.parse(saved);
+                    appState = { ...appState, ...parsed };
+                    // 恢复主题色
+                    if (appState.customColor) {
+                        document.documentElement.style.setProperty('--primary', appState.customColor);
+                        document.getElementById('custom-color').value = appState.customColor;
+                    }
+                    // 恢复头像
+                    updateAvatarDisplay();
+                } catch (e) {
+                    console.error('数据加载失败，已恢复默认');
+                    appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+                }
+            }
+        }
+
+        function saveToLocalStorage() {
+            localStorage.setItem('resume-data-final', JSON.stringify(appState));
+        }
+
+        function startAutoSave() {
+            setInterval(saveToLocalStorage, 2000);
+        }
+
+        // ========== 头像处理核心函数 ==========
+        document.getElementById('avatar-input').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const base64 = event.target.result;
+                appState.base.avatar = base64;
+                updateAvatarDisplay();
+                saveToLocalStorage();
+            };
+            reader.readAsDataURL(file);
+        });
+
+        function updateAvatarDisplay() {
+            const hasAvatar = appState.base.avatar && appState.base.avatar.length > 0;
+            const editPreview = document.getElementById('edit-avatar-preview');
+            const pAvatar = document.getElementById('p-avatar');
+            
+            if (hasAvatar) {
+                editPreview.src = appState.base.avatar;
+                pAvatar.src = appState.base.avatar;
+                pAvatar.style.display = 'block';
+            } else {
+                editPreview.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"%3E%3Crect fill="%23f1f5f9" width="100" height="100"/%3E%3Ctext x="50" y="50" text-anchor="middle" dominant-baseline="middle" fill="%2394a3b8" font-size="10"%3E照片位%3C/text%3E%3C/svg%3E';
+                pAvatar.style.display = 'none';
+            }
+        }
+
+        function clearAvatar() {
+            if (confirm('确定要删除个人照片吗？')) {
+                appState.base.avatar = '';
+                document.getElementById('avatar-input').value = '';
+                updateAvatarDisplay();
+                saveToLocalStorage();
+            }
+        }
+
+        // ========== 自定义表头字段处理（核心修复） ==========
+        function renderCustomFieldsValues() {
+            const container = document.getElementById('custom-fields-values');
+            container.innerHTML = '';
+            
+            // 收集所有自定义字段
+            const allFields = [
+                ...appState.base.customFields.left,
+                ...appState.base.customFields.right
+            ];
+            
+            // 渲染每个字段的输入框
+            allFields.forEach(field => {
+                const fieldDiv = document.createElement('div');
+                fieldDiv.className = 'form-group';
+                fieldDiv.innerHTML = `
+                    <label>${field.label}</label>
+                    <input type="text" id="custom-field-${field.key}" placeholder="请输入${field.label}">
+                `;
+                container.appendChild(fieldDiv);
+                
+                // 绑定值
+                const input = document.getElementById(`custom-field-${field.key}`);
+                input.value = appState.base.customFieldValues[field.key] || '';
+                input.addEventListener('input', (e) => {
+                    appState.base.customFieldValues[field.key] = e.target.value;
+                    updatePreview();
+                    updateStats();
+                });
+            });
+        }
+
+        function renderBaseInfo() {
+            const leftContainer = document.getElementById('base-info-left');
+            const rightTextContainer = document.getElementById('base-info-right-text');
+            leftContainer.innerHTML = '';
+            rightTextContainer.innerHTML = '';
+
+            // 渲染左文字列（对应JSON里的left数组）
+            appState.base.customFields.left.forEach(field => {
+                const value = appState.base.customFieldValues[field.key] || '';
+                leftContainer.innerHTML += `
+                    <div class="base-info-item">
+                        <label>${field.label}：</label>
+                        <span>${value}</span>
+                    </div>
+                `;
+            });
+
+            // 渲染右文字列（对应JSON里的right数组）
+            appState.base.customFields.right.forEach(field => {
+                const value = appState.base.customFieldValues[field.key] || '';
+                rightTextContainer.innerHTML += `
+                    <div class="base-info-item">
+                        <label>${field.label}：</label>
+                        <span>${value}</span>
+                    </div>
+                `;
+            });
+        }
+
+        // ========== 全局事件绑定 ==========
+        function bindGlobalEvents() {
+            // 简历大标题绑定
+            const titleInput = document.getElementById('resume-title-input');
+            titleInput.value = appState.base.resumeTitle || '个人简历';
+            titleInput.addEventListener('input', (e) => {
+                appState.base.resumeTitle = e.target.value;
+                updatePreview();
+            });
+
+            // 主题切换
+            document.getElementById('theme-select').addEventListener('change', (e) => {
+                const theme = e.target.value;
+                document.body.setAttribute('data-theme', theme);
+                appState.customColor = null;
+                
+                // 强制重置颜色
+                let defaultColor = '#2563eb';
+                if (theme === 'tech') defaultColor = '#0f172a';
+                if (theme === 'gov') defaultColor = '#991b1b';
+                
+                document.documentElement.style.setProperty('--primary', defaultColor);
+                document.documentElement.style.setProperty('--primary-light', defaultColor + '20');
+                document.getElementById('custom-color').value = defaultColor;
+                updatePreview();
+            });
+
+            // 自定义颜色
+            document.getElementById('custom-color').addEventListener('input', (e) => {
+                const color = e.target.value;
+                document.documentElement.style.setProperty('--primary', color);
+                document.documentElement.style.setProperty('--primary-light', color + '20');
+                appState.customColor = color;
+                // 清除主题选择
+                document.getElementById('theme-select').value = '';
+                updatePreview();
+            });
+
+            // 自定义字段配置绑定
+            const customFieldsInput = document.getElementById('custom-fields-input');
+            customFieldsInput.value = JSON.stringify(appState.base.customFields, null, 2);
+            customFieldsInput.addEventListener('input', (e) => {
+                try {
+                    const newFields = JSON.parse(e.target.value);
+                    appState.base.customFields = newFields;
+                    renderCustomFieldsValues(); // 重新渲染输入框
+                    updatePreview();
+                } catch (err) {
+                    console.warn('JSON 格式错误，暂不更新');
+                }
+            });
+        }
+
+        // ========== 渲染核心函数 ==========
+        function renderAll() {
+            renderEditorModules();
+            renderCustomFieldsValues(); // 渲染自定义字段输入框
+            updatePreview();
+            updateStats();
+        }
+
+        function renderEditorModules() {
+            const container = document.getElementById('modules-container');
+            container.innerHTML = '';
+
+            appState.modules.forEach((mod, modIndex) => {
+                const card = document.createElement('div');
+                card.className = `module-card ${mod.expanded ? 'expanded' : ''}`;
+                card.innerHTML = `
+                    <div class="module-header" onclick="toggleModuleExpand(${modIndex})">
+                        <div class="module-header-left">
+                            <input type="checkbox" class="module-toggle" ${mod.enabled ? 'checked' : ''} 
+                                   onclick="event.stopPropagation(); toggleModuleEnabled(${modIndex})">
+                            <input type="text" class="module-name-edit" value="${mod.name}" 
+                                   onclick="event.stopPropagation()"
+                                   onchange="renameModule(${modIndex}, this.value)">
+                        </div>
+                        <span style="font-size:12px; color:#999;">${mod.enabled ? '显示中' : '已隐藏'}</span>
+                    </div>
+                    <div class="module-body">
+                        <div id="items-container-${modIndex}"></div>
+                        ${mod.type !== 'text' && mod.type !== 'skill-list' ? 
+                            `<button class="btn-add-item" onclick="addItemToModule(${modIndex})">+ 添加一条</button>` : ''}
+                        ${modIndex > 4 ? `<button class="btn-delete-item" style="width:100%; margin-top:10px; background:#fee2e2;" onclick="deleteModule(${modIndex})">删除此模块</button>` : ''}
+                    </div>
+                `;
+                container.appendChild(card);
+                renderModuleItems(modIndex);
+            });
+        }
+
+        function renderModuleItems(modIndex) {
+            const mod = appState.modules[modIndex];
+            const container = document.getElementById(`items-container-${modIndex}`);
+            if (!container) return;
+            container.innerHTML = '';
+
+            if (mod.type === 'text') {
+                container.innerHTML = `
+                    <div class="form-group">
+                        <label>内容</label>
+                        <textarea id="text-${modIndex}" placeholder="请输入内容...">${mod.content || ''}</textarea>
+                    </div>
+                `;
+                document.getElementById(`text-${modIndex}`).addEventListener('input', (e) => {
+                    mod.content = e.target.value;
+                    updatePreview();
+                    updateStats();
+                });
+            } else if (mod.type === 'skill-list') {
+                // 列举式技能模块
+                container.innerHTML = `
+                    <div class="form-group">
+                        <label>列表内容（逗号分隔，自动生成实心圆点）</label>
+                        <input type="text" id="skills-${modIndex}" placeholder="Python, SQL, 数据分析, Git, JavaScript" value="${mod.skills || ''}">
+                    </div>
+                `;
+                document.getElementById(`skills-${modIndex}`).addEventListener('input', (e) => {
+                    mod.skills = e.target.value;
+                    updatePreview();
+                    updateStats();
+                });
+            } else {
+                mod.items.forEach((item, itemIndex) => {
+                    const itemDiv = document.createElement('div');
+                    itemDiv.className = 'exp-item-wrapper';
+                    itemDiv.innerHTML = `
+                        ${mod.items.length > 1 ? `<button class="btn-delete-item" onclick="deleteItemFromModule(${modIndex}, ${itemIndex})">删除</button>` : ''}
+                        ${mod.type === 'timeline' ? `
+                            <div class="form-group"><label>学校</label><input type="text" data-field="school" placeholder="XX大学"></div>
+                            <div class="form-group"><label>时间</label><input type="text" data-field="date" placeholder="2018.09 - 2022.06"></div>
+                            <div class="form-group"><label>专业/学历</label><input type="text" data-field="major" placeholder="计算机 | 本科"></div>
+                            <div class="form-group"><label>补充描述</label><textarea data-field="desc" placeholder="GPA、课程等"></textarea></div>
+                        ` : `
+                            <div class="form-group"><label>名称</label><input type="text" data-field="title" placeholder="公司/项目名称"></div>
+                            <div class="form-group"><label>时间</label><input type="text" data-field="date" placeholder="2023.01 - 至今"></div>
+                            <div class="form-group"><label>角色/职位</label><input type="text" data-field="role" placeholder="后端开发工程师"></div>
+                            <div class="form-group"><label>描述（换行分隔）</label><textarea data-field="desc" placeholder="• 负责XX工作"></textarea></div>
+                        `}
+                    `;
+                    container.appendChild(itemDiv);
+
+                    // 绑定数据
+                    itemDiv.querySelectorAll('input, textarea').forEach(input => {
+                        const field = input.dataset.field;
+                        input.value = item[field] || '';
+                        input.addEventListener('input', (e) => {
+                            item[field] = e.target.value;
+                            updatePreview();
+                            updateStats();
+                        });
+                    });
+                });
+            }
+        }
+
+        // ========== 预览更新 ==========
+        function updatePreview() {
+            // 渲染简历大标题
+            document.getElementById('resume-main-title').innerText = appState.base.resumeTitle || '个人简历';
+            
+            // 渲染自定义表头
+            renderBaseInfo();
+
+            // 模块内容
+            const container = document.getElementById('preview-modules-container');
+            container.innerHTML = '';
+
+            appState.modules.forEach(mod => {
+                if (!mod.enabled) return;
+
+                const modDiv = document.createElement('div');
+                modDiv.className = 'resume-module active';
+                modDiv.innerHTML = `<div class="module-title">${mod.name}</div>`;
+
+                if (mod.type === 'text') {
+                    modDiv.innerHTML += `<div class="self-intro">${(mod.content || '').replace(/\n/g, '<br>')}</div>`;
+                } else if (mod.type === 'skill-list') {
+                    // 列举式技能渲染（实心圆）
+                    const skills = (mod.skills || 'Python, SQL, Git').split(/[,，]/).filter(s => s.trim());
+                    modDiv.innerHTML += `<div class="skill-list">
+                        ${skills.map(s => `<div class="skill-list-item">${s.trim()}</div>`).join('')}
+                    </div>`;
+                } else {
+                    mod.items.forEach(item => {
+                        if (mod.type === 'timeline') {
+                            modDiv.innerHTML += `
+                                <div class="exp-entry">
+                                    <div class="exp-entry-header">
+                                        <span>${item.school || 'XX大学'}</span>
+                                        <span>${item.date || '2018.09 - 2022.06'}</span>
+                                    </div>
+                                    <div class="exp-entry-sub">${item.major || '计算机 | 本科'}</div>
+                                    ${item.desc ? `<div class="exp-entry-desc">${item.desc.replace(/\n/g, '<br>')}</div>` : ''}
+                                </div>
+                            `;
+                        } else {
+                            modDiv.innerHTML += `
+                                <div class="exp-entry">
+                                    <div class="exp-entry-header">
+                                        <span>${item.title || '公司/项目名称'}</span>
+                                        <span>${item.date || '2023.01 - 至今'}</span>
+                                    </div>
+                                    <div class="exp-entry-sub">${item.role || '职位/角色'}</div>
+                                    ${item.desc ? `<div class="exp-entry-desc">${item.desc.replace(/\n/g, '<br>')}</div>` : ''}
+                                </div>
+                            `;
+                        }
+                    });
+                }
+                container.appendChild(modDiv);
+            });
+        }
+
+        // ========== 统计与校验 ==========
+        function updateStats() {
+            const text = JSON.stringify(appState);
+            const count = text.length;
+            document.getElementById('word-count').innerText = count;
+            
+            // 页数估算
+            const paper = document.getElementById('resume-paper');
+            const height = paper.scrollHeight;
+            const onePage = 297 * 3.78;
+            
+            const hint = document.getElementById('page-hint');
+            if (height > onePage * 1.2) {
+                hint.innerHTML = '<span class="warning">⚠️ 内容超过 1 页了，建议精简！</span>';
+            } else {
+                hint.innerText = '页数控制良好 ✅';
+            }
+        }
+
+        // ========== 模块操作函数 ==========
+        function toggleModuleExpand(index) {
+            appState.modules[index].expanded = !appState.modules[index].expanded;
+            renderEditorModules();
+        }
+
+        function toggleModuleEnabled(index) {
+            appState.modules[index].enabled = !appState.modules[index].enabled;
+            renderEditorModules();
+            updatePreview();
+        }
+
+        function renameModule(index, name) {
+            appState.modules[index].name = name;
+            updatePreview();
+        }
+
+        function addItemToModule(index) {
+            appState.modules[index].items.push({});
+            renderModuleItems(index);
+        }
+
+        function deleteItemFromModule(modIndex, itemIndex) {
+            appState.modules[modIndex].items.splice(itemIndex, 1);
+            renderModuleItems(index);
+            updatePreview();
+        }
+
+        function addNewModule() {
+            const id = 'custom-' + Date.now();
+            const type = document.getElementById('new-module-type').value;
+            const defaultName = type === 'skill-list' ? '新列表模块' : (type === 'text' ? '新文本模块' : '新经历模块');
+            
+            appState.modules.push({
+                id: id,
+                name: defaultName,
+                type: type,
+                enabled: true,
+                expanded: true,
+                items: type !== 'skill-list' && type !== 'text' ? [{}] : [],
+                skills: type === 'skill-list' ? '' : undefined,
+                content: type === 'text' ? '' : undefined
+            });
+            renderEditorModules();
+        }
+
+        function deleteModule(index) {
+            if (confirm('确定要删除这个模块吗？')) {
+                appState.modules.splice(index, 1);
+                renderAll();
+            }
+        }
+
+        // ========== 重置功能 ==========
+        function resetResume() {
+            const isConfirm = confirm('⚠️ 确定要重置为默认简历吗？\n\n所有你输入的内容、上传的照片、自定义模块都会被清空，恢复到初始状态，此操作不可撤销！');
+            if (isConfirm) {
+                // 清空本地存储
+                localStorage.removeItem('resume-data-final');
+                // 恢复默认状态
+                appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+                // 重置主题
+                document.body.setAttribute('data-theme', 'campus');
+                document.getElementById('theme-select').value = 'campus';
+                document.documentElement.style.setProperty('--primary', '#2563eb');
+                document.documentElement.style.setProperty('--primary-light', '#dbeafe');
+                document.getElementById('custom-color').value = '#2563eb';
+                // 清空头像输入
+                document.getElementById('avatar-input').value = '';
+                // 重新渲染
+                renderAll();
+                updateAvatarDisplay();
+            }
+        }
+
+        // ========== 导出功能 ==========
+        function exportToPDF() {
+            const element = document.getElementById('resume-paper');
+            const name = appState.base.customFieldValues.name || appState.base.resumeTitle || '个人';
+            const opt = {
+                margin: 0,
+                filename: `${name} - 简历.pdf`,
+                image: { type: 'jpeg', quality: 1 },
+                html2canvas: { scale: 3, useCORS: true },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            };
+            html2pdf().set(opt).from(element).save();
+        }
+
+        async function exportToDocx() {
+            const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType } = docx;
+            const name = appState.base.customFieldValues.name || appState.base.resumeTitle || '个人';
+
+            const children = [];
+
+            // 大标题
+            children.push(new Paragraph({
+                text: appState.base.resumeTitle || '个人简历',
+                heading: HeadingLevel.TITLE,
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 200 }
+            }));
+
+            // 联系方式
+            const allBaseFields = [
+                ...appState.base.customFields.left,
+                ...appState.base.customFields.right
+            ];
+            allBaseFields.forEach(field => {
+                const value = appState.base.customFieldValues[field.key] || '';
+                children.push(new Paragraph({
+                    children: [
+                        new TextRun({ text: `${field.label}：`, bold: true }),
+                        new TextRun(value)
+                    ],
+                    spacing: { after: 50 }
+                }));
+            });
+
+            // 模块内容
+            appState.modules.forEach(mod => {
+                if (!mod.enabled) return;
+                children.push(new Paragraph({
+                    text: mod.name,
+                    heading: HeadingLevel.HEADING_2,
+                    spacing: { before: 200, after: 100 }
+                }));
+
+                if (mod.type === 'text') {
+                    children.push(new Paragraph(mod.content || ''));
+                } else if (mod.type === 'skill-list') {
+                    const skills = (mod.skills || '').split(/[,，]/).filter(s => s.trim());
+                    skills.forEach(skill => {
+                        children.push(new Paragraph({
+                            children: [
+                                new TextRun({ text: '● ', bold: true }),
+                                new TextRun(skill.trim())
+                            ]
+                        }));
+                    });
+                } else {
+                    mod.items.forEach(item => {
+                        if (item.school) {
+                            children.push(new Paragraph({ children: [new TextRun({ text: item.school, bold: true })] }));
+                            if (item.major) children.push(new Paragraph(item.major));
+                        } else {
+                            if (item.title) children.push(new Paragraph({ children: [new TextRun({ text: item.title, bold: true })] }));
+                            if (item.role) children.push(new Paragraph(item.role));
+                        }
+                        if (item.desc) {
+                            item.desc.split('\n').forEach(line => {
+                                children.push(new Paragraph(line));
+                            });
+                        }
+                    });
+                }
+            });
+
+            const doc = new Document({ sections: [{ properties: {}, children: children }] });
+            const blob = await Packer.toBlob(doc);
+            saveAs(blob, `${name} - 简历.docx`);
+        }
+    </script>
+</body>
+</html>
